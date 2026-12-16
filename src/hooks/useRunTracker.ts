@@ -11,7 +11,7 @@ import {
   type GeoError,
   type GeoPosition,
 } from '../utils/geo';
-import { getCurrentUser } from '../utils/userUtils';
+import { getCurrentUserId } from '../utils/userUtils';
 import { saveTrackToStorage, loadUserTracks, type SavedTrack } from '../utils/trackStorage';
 import { pushTrackToCloud } from '../utils/trackSync';
 import { saveSession, loadSession, clearSession, type ActiveSession } from '../utils/trackSession';
@@ -421,17 +421,19 @@ export const useRunTracker = () => {
     setSaveState('saving');
     setSaveError('');
     try {
-      const user = await getCurrentUser();
-      if (!user) throw new Error('Не удалось определить пользователя VK');
+      // Идентификатор всегда разрешается: внутри VK — id пользователя,
+      // вне VK — постоянный локальный. Раньше без ответа моста сохранение
+      // зависало на «Сохранение…» и пробежка терялась.
+      const userId = await getCurrentUserId();
 
-      const before = loadUserTracks(user.id).length;
+      const before = loadUserTracks(userId).length;
       let toSave = track;
-      let ok = saveTrackToStorage(user.id, toSave);
+      let ok = saveTrackToStorage(userId, toSave);
 
       if (!ok) {
         // Скорее всего, не хватило места: пробуем ещё раз с более грубым треком
         toSave = { ...track, points: simplifyTrack(track.points, 10, 400) };
-        ok = saveTrackToStorage(user.id, toSave);
+        ok = saveTrackToStorage(userId, toSave);
       }
       if (!ok) throw new Error('Хранилище переполнено или недоступно');
 

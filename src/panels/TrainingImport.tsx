@@ -16,10 +16,11 @@ import { Icon24Upload } from '@vkontakte/icons';
 import headerImage from '../assets/images/HomeHeader.webp';
 import { AppTabbar } from '../components/AppTabbar';
 
-import { getCurrentUser } from '../utils/userUtils';
+import { getCurrentUserId, isVkEnvironment } from '../utils/userUtils';
 import { saveTrackToStorage } from '../utils/trackStorage';
 import { parseTrackFile } from '../utils/importUtils';
 import { pushTrackToCloud } from '../utils/trackSync';
+import { simplifyTrack } from '../utils/geoMath';
 import { showEventAd } from '../utils/adUtils';
 import { syncClubContribution } from '../utils/club';
 
@@ -44,6 +45,23 @@ const formatPace = (paceSecPerKm: number): string => {
   const secs = Math.round(paceSecPerKm % 60);
   return `${mins}:${String(secs).padStart(2, '0')} /км`;
 };
+
+/** Чтение файла через FileReader: у части WebView нет Blob.text(). */
+const readWithFileReader = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
+    if (typeof FileReader === 'undefined') {
+      reject(new Error('Нет доступа к чтению файлов'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(reader.error ?? new Error('Не удалось прочитать файл'));
+    reader.readAsText(file);
+  });
+
+/** Читает файл любым доступным способом. */
+const readFileText = (file: File): Promise<string> =>
+  typeof file.text === 'function' ? file.text().catch(() => readWithFileReader(file)) : readWithFileReader(file);
 
 export const TrainingImport = ({ id }: TrainingImportProps) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -73,7 +91,13 @@ export const TrainingImport = ({ id }: TrainingImportProps) => {
 
     try {
       // 📖 Читаем файл
-      const content = await file.text();
+      const content = await readFileText(file);
+
+      if (!content.trim()) {
+        setMessage('❌ Файл пустой. Выберите файл GPX или TCX из спортивных часов.');
+        setMessageType('error');
+        return;
+      }
 
       // 📊 Парсим
       const parsedTrack = parseTrackFile(content, file.name);
@@ -81,34 +105,35 @@ export const TrainingImport = ({ id }: TrainingImportProps) => {
       if (!parsedTrack) {
         setMessage('❌ Не удалось прочитать файл. Проверьте формат GPX или TCX.');
         setMessageType('error');
-        setIsProcessing(false);
         return;
       }
 
-      // 👤 Получаем пользователя
-      const user = await getCurrentUser();
-      if (!user) {
-        setMessage('❌ Не удалось получить пользователя');
-        setMessageType('error');
-        setIsProcessing(false);
-        return;
-      }
+      // 👤 Кому сохраняем: id пользователя VK, а вне VK — постоянный локальный.
+      // Запрос всегда завершается, поэтому экран не зависает на «Обработке…».
+      const userId = await getCurrentUserId();
 
-      // 💾 Сохраняем
-      const success = saveTrackToStorage(user.id, parsedTrack);
+      // 💾 Сохраняем. Если места не хватило, кладём прореженный маршрут —
+      // так же поступает трекер после длинной пробежки: GPX с тысячами точек
+      // иначе не влезает в localStorage и импорт падал с ошибкой.
+      let track = parsedTrack;
+      let success = saveTrackToStorage(userId, track);
+      if (!success) {
+        track = { ...parsedTrack, points: simplifyTrack(parsedTrack.points, 10, 400) };
+        success = saveTrackToStorage(userId, track);
+      }
 
       if (success) {
         setMessage(`✅ Тренировка «${file.name}» успешно импортирована`);
         setMessageType('success');
         setLastImported({
-          distance: parsedTrack.distance,
-          duration: parsedTrack.duration,
-          pace: parsedTrack.pace,
-          speed: parsedTrack.speed,
-          date: parsedTrack.date,
+          distance: track.distance,
+          duration: track.duration,
+          pace: track.pace,
+          speed: track.speed,
+          date: track.date,
         });
         // Резервная копия в VK Storage: переживёт очистку кэша и смену устройства
-        void pushTrackToCloud(parsedTrack);
+        void pushTrackToCloud(track);
         // Обновляем вклад в клубном пробеге: сумма по месяцу уходит в облако
         void syncClubContribution();
         // Пауза, чтобы пользователь успел увидеть результат импорта
@@ -116,7 +141,7 @@ export const TrainingImport = ({ id }: TrainingImportProps) => {
           void showEventAd('import_done');
         }, 1500);
       } else {
-        setMessage('❌ Не удалось сохранить тренировку');
+        setMessage('❌ Не удалось сохранить тренировку: хранилище переполнено или недоступно');
         setMessageType('error');
       }
     } catch (error) {
@@ -184,6 +209,16 @@ export const TrainingImport = ({ id }: TrainingImportProps) => {
               🏃 <b>TCX</b> — Garmin Training Center
             </Text>
           </Div>
+
+          {/* Вне VK нет ни профиля, ни облачной копии — честно предупреждаем,
+              что тренировка останется только в этом браузере. */}
+          {!isVkEnvironment() && (
+            <Div style={{ padding: '8px 0 0 0' }}>
+              <Text style={{ color: 'rgba(255,255,255,0.5)', fontSize: '12px' }}>
+                Приложение открыто вне VK: тренировки сохранятся только в этом браузере.
+              </Text>
+            </Div>
+          )}
         </Group>
 
         {/* Кнопка выбора файла */}

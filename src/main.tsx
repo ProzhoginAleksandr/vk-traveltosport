@@ -1,5 +1,4 @@
 import { createRoot } from 'react-dom/client';
-import vkBridge from '@vkontakte/vk-bridge';
 import { AppConfig } from './AppConfig';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { getBuildId } from './utils/buildInfo';
@@ -7,7 +6,7 @@ import { installGlobalErrorHandlers } from './utils/errorLog';
 import { initAnalytics } from './utils/analytics';
 import { syncPlanOnStart } from './utils/cloudSync';
 import { syncTracksOnStart } from './utils/trackSync';
-import { getCurrentUser } from './utils/userUtils';
+import { ensureBridgeReady, getCurrentUserId } from './utils/userUtils';
 
 // Метка сборки в заголовке страницы: на телефоне в браузере VK заголовок виден
 // в шапке, поэтому сразу понятно, какая версия открыта — старая или новая.
@@ -22,21 +21,21 @@ if (typeof document.fonts?.load === 'function') {
   void document.fonts.load('700 16px Oswald');
 }
 
-vkBridge.send('VKWebAppInit')
-  .then(() => {
-    console.log('✅ Bridge init OK');
-    void (async () => {
-      // Если локальная история пуста, поднимаем резервную копию тренировок
-      const user = await getCurrentUser();
-      if (user) {
-        const restored = await syncTracksOnStart(user.id);
-        if (restored) window.dispatchEvent(new Event('traveltosport:tracks-restored'));
-      }
-      // Подтягиваем облачную копию плана, если она свежее локальной
-      await syncPlanOnStart();
-    })();
-  })
-  .catch(err => console.error('❌ Bridge init error:', err));
+// Инициализацию моста выполняет ensureBridgeReady: её же ждут профиль и
+// импорт, иначе запрос профиля уходит раньше и VK отвечает ошибкой.
+ensureBridgeReady().then(() => {
+  console.log('✅ Bridge init OK');
+  void (async () => {
+    // Если локальная история пуста, поднимаем резервную копию тренировок.
+    // getCurrentUserId всегда завершается (в отличие от запроса к мосту вне
+    // VK), поэтому синхронизация плана ниже не ждёт ответа бесконечно.
+    const userId = await getCurrentUserId();
+    const restored = await syncTracksOnStart(userId);
+    if (restored) window.dispatchEvent(new Event('traveltosport:tracks-restored'));
+    // Подтягиваем облачную копию плана, если она свежее локальной
+    await syncPlanOnStart();
+  })();
+});
 
 installGlobalErrorHandlers();
 initAnalytics();

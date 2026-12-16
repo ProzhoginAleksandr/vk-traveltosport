@@ -22,7 +22,7 @@ import { trackToGpx } from '../utils/gpx';
 import { saveFile, textToFile } from '../utils/fileExport';
 import { PageBackground } from '../components/PageBackground';
 import { BackButton } from '../components/BackButton';
-import { getCurrentUser, VKUser } from '../utils/userUtils';
+import { getCurrentUser, getCurrentUserId, VKUser } from '../utils/userUtils';
 import {
   loadUserTracks,
   clearUserTracks,
@@ -70,6 +70,10 @@ const formatDate = (iso: string): string => {
 export const Profile = ({ id }: ProfileProps) => {
   const routeNavigator = useRouteNavigator();
   const [user, setUser] = useState<VKUser | null>(null);
+  // Идентификатор для хранилища: у VK-пользователя это его id, вне VK —
+  // постоянный локальный. Треки грузятся по нему, а не по карточке профиля,
+  // иначе без ответа моста список оставался пустым.
+  const [userId, setUserId] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [tracks, setTracks] = useState<SavedTrack[]>([]);
   const [selectedTrack, setSelectedTrack] = useState<SavedTrack | null>(null);
@@ -90,17 +94,18 @@ export const Profile = ({ id }: ProfileProps) => {
 
     const loadUserData = async () => {
       setIsLoading(true);
-      const userData = await getCurrentUser();
+      // Оба запроса завершаются всегда: у моста есть таймаут, а вне VK
+      // идентификатор берётся из адреса или из локального хранилища.
+      const [userData, resolvedId] = await Promise.all([getCurrentUser(), getCurrentUserId()]);
 
       if (!isMounted) return;
       setUser(userData);
-      currentUserId = userData?.id ?? null;
+      setUserId(resolvedId);
+      currentUserId = resolvedId;
 
-      if (userData) {
-        const saved = loadUserTracks(userData.id);
-        saved.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-        setTracks(saved);
-      }
+      const saved = loadUserTracks(resolvedId);
+      saved.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      setTracks(saved);
       setIsLoading(false);
     };
 
@@ -115,9 +120,9 @@ export const Profile = ({ id }: ProfileProps) => {
 
   // 🗑️ Удаление одного трека
   const handleDeleteTrack = (trackId: string) => {
-    if (!user) return;
+    if (!userId) return;
     if (!confirm('Удалить эту пробежку?')) return;
-    deleteUserTrack(user.id, trackId);
+    deleteUserTrack(userId, trackId);
     const updated = tracks.filter((t) => t.id !== trackId);
     setTracks(updated);
     setSelectedTrack(null);
@@ -130,9 +135,9 @@ export const Profile = ({ id }: ProfileProps) => {
 
   // 🗑️ Очистка всех треков
   const handleClearAll = () => {
-    if (!user) return;
+    if (!userId) return;
     if (!confirm('Удалить ВСЕ пробежки? Это действие нельзя отменить.')) return;
-    clearUserTracks(user.id);
+    clearUserTracks(userId);
     setTracks([]);
     setSelectedTrack(null);
     setShareOpen(false);
@@ -169,6 +174,15 @@ export const Profile = ({ id }: ProfileProps) => {
   const totalDistance = tracks.reduce((sum, t) => sum + t.distance, 0);
   const totalTime = tracks.reduce((sum, t) => sum + t.duration, 0);
   const totalRuns = tracks.length;
+
+  // Если мост не отдал карточку, но id известен (VK передал его в адресе
+  // запуска), показываем настоящий id, а не прочерк: треки привязаны к нему.
+  const vkId = user?.id ?? (userId && userId > 0 ? userId : null);
+  const displayName = user
+    ? `${user.first_name} ${user.last_name}`
+    : vkId
+      ? 'Пользователь VK'
+      : 'Гость';
 
   return (
     <Panel id={id} style={{ background: 'transparent', padding: 0 }}>
@@ -221,10 +235,10 @@ export const Profile = ({ id }: ProfileProps) => {
                     level="2"
                     style={{ marginBottom: 4, color: '#FFFFFF', fontFamily: 'Oswald, Impact, "Arial Narrow", Arial, sans-serif' }}
                   >
-                    {user ? `${user.first_name} ${user.last_name}` : 'Гость'}
+                    {displayName}
                   </Title>
                   <Text style={{ color: 'rgba(255, 255, 255, 0.6)', marginBottom: 8 }}>
-                    ID: {user?.id || '—'}
+                    ID: {vkId ?? '—'}
                   </Text>
                   <RankBadge runsCount={totalRuns} />
                 </div>
