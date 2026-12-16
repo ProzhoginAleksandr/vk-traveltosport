@@ -17,6 +17,64 @@ const haversine = (lat1: number, lon1: number, lat2: number, lon2: number): numb
 };
 
 // ============================================================
+// 🌊 Сглаживание трека перед подсчётом дистанции
+// ============================================================
+/**
+ * Сумма расстояний между соседними точками GPS всегда больше пройденного
+ * пути: приёмник «дрожит», и каждая точка уходит в сторону от траектории на
+ * несколько метров. На реальной пробежке Mi Fitness это давало +21 %
+ * (11.31 км на часах против 13.69 км в приложении), причём тем сильнее, чем
+ * хуже приём: на шумной записи перебег достигает десятков процентов.
+ *
+ * Скользящее среднее по соседним во времени точкам гасит дрожание: шум
+ * симметричен и в среднем сокращается, а сама траектория сохраняется. Окно
+ * ограничено и по времени (±2 с), и по числу точек (±2) — на редкой записи
+ * оно не захватывает ничего лишнего. Крайние точки остаются нетронутыми:
+ * у краёв окно укорачивается, соседние сглаженные точки сливаются и трек
+ * терял бы первые и последние метры.
+ */
+export const SMOOTH_WINDOW_MS = 2000;
+export const SMOOTH_MAX_PER_SIDE = 2;
+
+export const smoothTrackPoints = (
+  points: TrackPoint[],
+  windowMs: number = SMOOTH_WINDOW_MS,
+  maxPerSide: number = SMOOTH_MAX_PER_SIDE
+): TrackPoint[] => {
+  if (points.length < 3) return points;
+  // Без меток времени плотность записи неизвестна — окно построить нечем
+  if (!points.some((p) => p.timestamp > 0)) return points;
+
+  return points.map((center, i) => {
+    // Точку без времени не сглаживаем и не подмешиваем к соседям: иначе
+    // единственная точка с нулевой меткой тянет на себя всё своё окружение.
+    if (center.timestamp <= 0) return center;
+    // Крайние точки оставляем как есть, чтобы не потерять концы трека
+    if (i < maxPerSide || i >= points.length - maxPerSide) return center;
+
+    let latSum = 0;
+    let lonSum = 0;
+    let count = 0;
+    for (let j = i - maxPerSide; j <= i + maxPerSide; j++) {
+      const p = points[j];
+      if (p.timestamp <= 0) continue;
+      if (Math.abs(p.timestamp - center.timestamp) > windowMs) continue;
+      latSum += p.lat;
+      lonSum += p.lon;
+      count++;
+    }
+    if (count === 0) return center;
+
+    return {
+      lat: latSum / count,
+      lon: lonSum / count,
+      timestamp: center.timestamp,
+      isPaused: center.isPaused,
+    };
+  });
+};
+
+// ============================================================
 // 📊 Расчёт метрик из массива точек с учётом пауз
 // ============================================================
 interface Metrics {
@@ -177,6 +235,42 @@ const extractExtensionMetrics = (doc: Document): ExtensionMetrics => {
 };
 
 // ============================================================
+// 🎯 Дистанция устройства против посчитанной по точкам
+// ============================================================
+export const EXT_DISTANCE_MIN_RATIO = 0.7;
+export const EXT_DISTANCE_MAX_RATIO = 3;
+
+/**
+ * Дистанция из <extensions> — авторитет устройства: именно её человек видит
+ * на часах, и именно её он ждёт в приложении. Берём её, если она похожа на
+ * правду относительно трека.
+ *
+ * Нижняя граница нужна не для «примерно равно», а как страховка от чужого
+ * lap: если устройство заявило меньше 70 % пройденного, скорее всего запись
+ * обрезана или в файле несколько кругов. Раньше граница была 0.95, и
+ * на дрожащем GPS она выбрасывала верное значение устройства (11.31 против
+ * 13.69 — это x0.83), оставляя завышенную сумму отрезков. Верхняя граница
+ * отсекает значения «в разы» — это похоже на чужой круг или другую запись.
+ */
+export const pickFinalDistance = (
+  computedDistance: number,
+  extDistance?: number
+): number => {
+  if (!extDistance || extDistance <= 0 || computedDistance <= 0) {
+    return computedDistance;
+  }
+
+  const ratio = extDistance / computedDistance;
+  if (ratio < EXT_DISTANCE_MIN_RATIO || ratio > EXT_DISTANCE_MAX_RATIO) {
+    console.warn(`⚠️ Дистанция из extensions x${ratio.toFixed(2)} — используем вычисленную`);
+    return computedDistance;
+  }
+
+  console.log(`✅ Используем дистанцию из extensions (x${ratio.toFixed(2)})`);
+  return extDistance;
+};
+
+// ============================================================
 // 1️⃣ Парсинг GPX
 // ============================================================
 export const parseGPX = (content: string): SavedTrack | null => {
@@ -200,7 +294,7 @@ export const parseGPX = (content: string): SavedTrack | null => {
       return null;
     }
 
-    const points: TrackPoint[] = [];
+    const rawPoints: TrackPoint[] = [];
     trkpts.forEach((trkpt) => {
       const lat = parseFloat(trkpt.getAttribute('lat') || '0');
       const lon = parseFloat(trkpt.getAttribute('lon') || '0');
@@ -210,37 +304,26 @@ export const parseGPX = (content: string): SavedTrack | null => {
         : 0;
 
       if (!isNaN(lat) && !isNaN(lon)) {
-        points.push({ lat, lon, timestamp, isPaused: false });
+        rawPoints.push({ lat, lon, timestamp, isPaused: false });
       }
     });
 
-    console.log(`📍 GPX: точек ${points.length}`);
+    console.log(`📍 GPX: точек ${rawPoints.length}`);
 
-    if (points.length < 2) {
+    if (rawPoints.length < 2) {
       console.warn('⚠️ Слишком мало точек в треке');
       return null;
     }
 
-    // 📊 Считаем метрики из точек
+    // 🌊 Гасим GPS-дрожание до подсчёта дистанции
+    const points = smoothTrackPoints(rawPoints);
+
+    // 📊 Считаем метрики из сглаженных точек
     const computedMetrics = calculateMetrics(points);
 
     // 🎯 Финальные метрики: приоритет у extensions, но с разумной проверкой
-    let finalDistance = computedMetrics.distance;
+    const finalDistance = pickFinalDistance(computedMetrics.distance, extMetrics.distance);
     let finalDuration = computedMetrics.duration;
-
-    // Дистанция из extensions — авторитет устройства. Берём её, если она
-    // близка к вычисленной или заметно больше (парсер мог не увидеть часть
-    // точек, например вторую половину маршрута «туда-обратно»). Слишком
-    // большие значения (в разы) игнорируем — это похоже на чужой lap.
-    if (extMetrics.distance && extMetrics.distance > 0 && computedMetrics.distance > 0) {
-      const ratio = extMetrics.distance / computedMetrics.distance;
-      if (ratio >= 0.95 && ratio <= 3) {
-        finalDistance = extMetrics.distance;
-        console.log(`✅ Используем дистанцию из extensions (x${ratio.toFixed(2)})`);
-      } else {
-        console.warn(`⚠️ Дистанция из extensions x${ratio.toFixed(2)} — используем вычисленную`);
-      }
-    }
 
     // Время из extensions: если оно заметно больше вычисленного, значит
     // парсер потерял часть точек — доверяем устройству. Иначе оставляем
@@ -342,7 +425,7 @@ export const parseTCX = (content: string): SavedTrack | null => {
       return null;
     }
 
-    const points: TrackPoint[] = [];
+    const rawPoints: TrackPoint[] = [];
     trackpoints.forEach((tp) => {
       const latEl = tp.querySelector('LatitudeDegrees');
       const lonEl = tp.querySelector('LongitudeDegrees');
@@ -356,15 +439,18 @@ export const parseTCX = (content: string): SavedTrack | null => {
           : 0;
 
         if (!isNaN(lat) && !isNaN(lon)) {
-          points.push({ lat, lon, timestamp, isPaused: false });
+          rawPoints.push({ lat, lon, timestamp, isPaused: false });
         }
       }
     });
 
-    if (points.length < 2) {
+    if (rawPoints.length < 2) {
       console.warn('⚠️ Слишком мало точек в TCX');
       return null;
     }
+
+    // 🌊 Гасим GPS-дрожание до подсчёта дистанции
+    const points = smoothTrackPoints(rawPoints);
 
     const computedMetrics = calculateMetrics(points);
 
