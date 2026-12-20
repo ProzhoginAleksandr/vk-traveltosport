@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { AppConfig } from './AppConfig';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { getBuildId } from './utils/buildInfo';
+import { applyDeepLinkHash } from './utils/deepLink';
 import { installGlobalErrorHandlers } from './utils/errorLog';
 import { initAnalytics } from './utils/analytics';
 import { syncPlanOnStart } from './utils/cloudSync';
@@ -12,6 +13,10 @@ import { ensureBridgeReady, getCurrentUserId } from './utils/userUtils';
 // в шапке, поэтому сразу понятно, какая версия открыта — старая или новая.
 const buildId = getBuildId();
 if (buildId) document.title = `TraveltoSport · ${buildId}`;
+
+// Диплинк из уведомления VK приходит в хеше адреса. Приводим его к виду,
+// понятному хеш-роутеру, до отрисовки — иначе открылась бы главная.
+applyDeepLinkHash();
 
 // Шрифт интерфейса грузим сразу: канвас карточки умеет рисовать только уже
 // загруженными шрифтами, иначе вместо Oswald в картинку попадёт запасной.

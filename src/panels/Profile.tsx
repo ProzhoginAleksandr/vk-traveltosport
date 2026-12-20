@@ -22,6 +22,8 @@ import { trackToGpx } from '../utils/gpx';
 import { saveFile, textToFile } from '../utils/fileExport';
 import { PageBackground } from '../components/PageBackground';
 import { BackButton } from '../components/BackButton';
+import { ReturnAccessCard } from '../components/ReturnAccessCard';
+import { CommunityCard } from '../components/CommunityCard';
 import { getCurrentUser, getCurrentUserId, VKUser } from '../utils/userUtils';
 import {
   loadUserTracks,
@@ -246,6 +248,15 @@ export const Profile = ({ id }: ProfileProps) => {
             )}
           </Div>
         </Group>
+
+        {/* Возврат в приложение: напоминания, избранное, ярлык на экран.
+            Нужна для тех, кто уже пользуется: автоматический запрос
+            показывается один раз после первого полезного действия. */}
+        <ReturnAccessCard />
+
+        {/* Сообщество: ссылка на новости и видеоинструкции, подписка для тех,
+            кто пришёл из каталога и ещё не в сообществе. */}
+        <CommunityCard />
 
         {/* Детальный просмотр трека */}
         {selectedTrack ? (

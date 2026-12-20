@@ -23,6 +23,7 @@ import {
 import type { PlanInput } from '../utils/racePlan';
 import { buildRacePlan } from '../utils/racePlan';
 import { track } from '../utils/analytics';
+import { offerReturnAccess } from '../utils/vkPermissions';
 import { COLORS, RADIUS, SPACING } from '../styles/tokens';
 
 interface RacePlanProps {
@@ -49,6 +50,10 @@ export const RacePlan = ({ id }: RacePlanProps) => {
     savePlanState(next);
     setState(next);
     setEditing(false);
+    // План — первое полезное действие: человек только что получил результат,
+    // поэтому здесь уместно попросить разрешение на напоминания. Повторные
+    // вызовы ничего не показывают (см. utils/vkPermissions).
+    void offerReturnAccess('plan_created');
   };
 
   const handleChange = (next: PlanState) => {

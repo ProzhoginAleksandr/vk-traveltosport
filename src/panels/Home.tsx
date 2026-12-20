@@ -10,6 +10,7 @@ import profileIcon from '../assets/images/ProfileIcon.png';
 import { PageBackground } from '../components/PageBackground';
 import { ClubRunCard } from '../components/ClubRunCard';
 import { useClubStats } from '../hooks/useClubStats';
+import { COMMUNITY_NAME, COMMUNITY_URL } from '../config/community';
 import { hideBannerAd, showBannerAd } from '../utils/bannerAd';
 
 interface HomeProps {
@@ -20,6 +21,20 @@ const colors = {
   text: '#FFFFFF',
   textSecondary: '#AAAAAA',
 };
+
+/** Подвал главной: ссылка на автора и на сообщество. */
+const footerText = {
+  color: 'rgba(255, 255, 255, 0.85)',
+  fontSize: '13px',
+  lineHeight: 1.4,
+  fontFamily: 'Oswald, Impact, "Arial Narrow", Arial, sans-serif',
+} as const;
+
+const footerLink = {
+  color: 'rgba(255, 255, 255, 0.9)',
+  textDecoration: 'none',
+  borderBottom: '1px solid rgba(255, 255, 255, 0.35)',
+} as const;
 
 export const Home = ({ id }: HomeProps) => {
   const routeNavigator = useRouteNavigator();
@@ -240,28 +255,24 @@ export const Home = ({ id }: HomeProps) => {
 
 
 
-        {/* Автор */}
+        {/* Автор и сообщество: из приложения должен быть выход в сообщество,
+            иначе новости и видеоинструкции человеку негде найти. */}
         <div style={{ marginTop: 'auto', paddingTop: '28px', textAlign: 'center' }}>
-          <Text
-            style={{
-              color: 'rgba(255, 255, 255, 0.85)',
-              fontSize: '13px',
-              lineHeight: 1.4,
-              fontFamily: 'Oswald, Impact, "Arial Narrow", Arial, sans-serif',
-            }}
-          >
+          <Text style={footerText}>
             автор{' '}
             <a
               href="https://vk.ru/prozhogin.aleksandr"
               target="_blank"
               rel="noopener noreferrer"
-              style={{
-                color: 'rgba(255, 255, 255, 0.9)',
-                textDecoration: 'none',
-                borderBottom: '1px solid rgba(255, 255, 255, 0.35)',
-              }}
+              style={footerLink}
             >
               Александр Прожогин
+            </a>
+          </Text>
+          <Text style={{ ...footerText, marginTop: '6px' }}>
+            новости и видеоинструкции — в{' '}
+            <a href={COMMUNITY_URL} target="_blank" rel="noopener noreferrer" style={footerLink}>
+              сообществе {COMMUNITY_NAME}
             </a>
           </Text>
         </div>

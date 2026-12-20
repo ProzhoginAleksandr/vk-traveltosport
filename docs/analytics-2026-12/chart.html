@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>TraveltoSport — статистика</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: #0e1116; color: #e8eaed;
+         font-family: "Segoe UI", Roboto, Arial, sans-serif; width: 1180px; }
+  h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: .01em; }
+  .sub { color: #8b93a1; font-size: 13px; margin-bottom: 20px; }
+  .card { background: #161a21; border: 1px solid #242a34; border-radius: 12px;
+          padding: 18px 20px; margin-bottom: 16px; }
+  .card h2 { font-size: 14px; margin: 0 0 2px; font-weight: 600; color: #cfd4dc; }
+  .card .note { font-size: 11.5px; color: #7c8494; margin-bottom: 12px; }
+  .row { display: flex; gap: 16px; }
+  .row .card { flex: 1; margin-bottom: 16px; }
+  .kpis { display: flex; gap: 12px; margin-bottom: 16px; }
+  .kpi { flex: 1; background: #161a21; border: 1px solid #242a34; border-radius: 12px; padding: 14px 16px; }
+  .kpi .v { font-size: 24px; font-weight: 700; color: #fff; letter-spacing: -.02em; }
+  .kpi .v small { font-size: 13px; font-weight: 500; color: #8b93a1; }
+  .kpi .l { font-size: 11.5px; color: #8b93a1; margin-top: 4px; }
+  .kpi.bad .v { color: #ff7a7a; }
+  .kpi.warn .v { color: #ffc45e; }
+  .kpi.ok .v { color: #5ed6a0; }
+  text { font-family: "Segoe UI", Roboto, Arial, sans-serif; }
+</style>
+</head>
+<body>
+<h1>TraveltoSport — монетизация и аудитория</h1>
+<div class="sub">17.11.2026 – 17.12.2026 · источники: app_monetization (25 дней с данными) и статистика мини-приложения (31 день)</div>
+
+<div class="kpis">
+  <div class="kpi bad"><div class="v">20,84 <small>RUB</small></div><div class="l">отчисления за месяц</div></div>
+  <div class="kpi warn"><div class="v">32,7 <small>RUB eCPM</small></div><div class="l">стабильно: 32,0–32,9 по неделям</div></div>
+  <div class="kpi bad"><div class="v">−64%</div><div class="l">падение отчислений, 2-я половина к 1-й</div></div>
+  <div class="kpi"><div class="v">209 <small>member-дней</small></div><div class="l">45 установок, 0 удалений</div></div>
+  <div class="kpi ok"><div class="v">79%</div><div class="l">визитов — возвратные</div></div>
+</div>
+
+<div class="card">
+  <h2>Просмотры и отчисления по неделям</h2>
+  <div class="note">Столбцы — просмотры (рекламные показы), линия — отчисления в RUB. Пик — неделя запуска 23.11.</div>
+  <svg id="w" width="1100" height="230"></svg>
+</div>
+
+<div class="card">
+  <h2>Динамика по дням: участники, установки и отчисления</h2>
+  <div class="note">Столбцы — участники (members) за день, тёмные столбцы — из них новые установки, линия — отчисления RUB.</div>
+  <svg id="d" width="1100" height="250"></svg>
+</div>
+
+<div class="row">
+  <div class="card">
+    <h2>Возраст участников</h2>
+    <div class="note">Сумма за период, всего 209 member-дней</div>
+    <svg id="a" width="520" height="190"></svg>
+  </div>
+  <div class="card">
+    <h2>Пол</h2>
+    <div class="note">members и просмотры</div>
+    <svg id="g" width="520" height="190"></svg>
+  </div>
+</div>
+
+<script>
+const NS = 'http://www.w3.org/2000/svg';
+const el = (t, a, txt) => { const n = document.createElementNS(NS, t);
+  for (const k in a) n.setAttribute(k, a[k]); if (txt != null) n.textContent = txt; return n; };
+const fmt = (x, d = 1) => x.toFixed(d).replace('.', ',');
+
+// ---- недели ----
+const weeks = [
+  { l: '16.11–22.11\n(запуск)', v: 15,   r: 0.56 },
+  { l: '23.11–29.11\n(пик)',    v: 389,  r: 12.79 },
+  { l: '30.11–06.12',           v: 113,  r: 3.62 },
+  { l: '07.12–13.12',           v: 61,   r: 1.98 },
+  { l: '14.12–20.12\n(неполн.)', v: 59,  r: 1.89 },
+];
+{
+  const s = document.getElementById('w'), W = 1100, H = 230, m = { t: 24, r: 56, b: 46, l: 52 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b, maxV = 420, maxR = 14;
+  for (let i = 0; i <= 4; i++) {
+    const y = m.t + ih - ih * i / 4;
+    s.appendChild(el('line', { x1: m.l, x2: m.l + iw, y1: y, y2: y, stroke: '#242a34' }));
+    s.appendChild(el('text', { x: m.l - 8, y: y + 4, fill: '#6b7382', 'font-size': 10, 'text-anchor': 'end' }, Math.round(maxV * i / 4)));
+    s.appendChild(el('text', { x: m.l + iw + 8, y: y + 4, fill: '#6b7382', 'font-size': 10 }, fmt(maxR * i / 4, 0) + ' ₽'));
+  }
+  const bw = iw / weeks.length;
+  weeks.forEach((w, i) => {
+    const h = ih * w.v / maxV, x = m.l + bw * i + bw * .22, bwc = bw * .56;
+    s.appendChild(el('rect', { x, y: m.t + ih - h, width: bwc, height: h, rx: 4,
+      fill: i === 1 ? '#4c8dff' : '#2f5d9e' }));
+    s.appendChild(el('text', { x: x + bwc / 2, y: m.t + ih - h - 7, fill: '#cfd4dc', 'font-size': 12, 'font-weight': 600, 'text-anchor': 'middle' }, w.v));
+    w.l.split('\n').forEach((ln, j) => s.appendChild(el('text',
+      { x: m.l + bw * i + bw / 2, y: m.t + ih + 18 + j * 13, fill: '#8b93a1', 'font-size': 10.5, 'text-anchor': 'middle' }, ln)));
+  });
+  const pts = weeks.map((w, i) => [m.l + bw * i + bw / 2, m.t + ih - ih * w.r / maxR]);
+  s.appendChild(el('polyline', { points: pts.map(p => p.join(',')).join(' '), fill: 'none',
+    stroke: '#ffc45e', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }));
+  pts.forEach((p, i) => {
+    s.appendChild(el('circle', { cx: p[0], cy: p[1], r: 4, fill: '#0e1116', stroke: '#ffc45e', 'stroke-width': 2.5 }));
+    s.appendChild(el('text', { x: p[0], y: p[1] - 11, fill: '#ffc45e', 'font-size': 12, 'font-weight': 600, 'text-anchor': 'middle' }, fmt(weeks[i].r) + ' ₽'));
+  });
+}
+
+// ---- дни ----
+const days = [
+ ['17.11',3,0,0.56],['18.11',1,0,null],['19.11',0,0,null],['20.11',0,0,null],['21.11',1,2,null],
+ ['22.11',0,0,null],['23.11',50,22,4.14],['24.11',14,4,1.27],['25.11',22,3,3.42],['26.11',12,1,1.15],
+ ['27.11',8,2,0.91],['28.11',6,1,0.90],['29.11',5,0,1.00],['30.11',5,0,0.41],['01.12',10,3,0.70],
+ ['02.12',7,0,0.54],['03.12',3,1,0.32],['04.12',2,0,0.08],['05.12',5,1,0.58],['06.12',6,0,0.99],
+ ['07.12',2,2,0.03],['08.12',5,1,0.37],['09.12',3,0,0.21],['10.12',6,0,0.48],['11.12',5,1,0.26],
+ ['12.12',7,0,0.24],['13.12',3,0,0.39],['14.12',4,1,0.46],['15.12',4,0,0.59],['16.12',5,0,0.84],
+ ['17.12',5,0,null],
+];
+{
+  const s = document.getElementById('d'), W = 1100, H = 250, m = { t: 26, r: 56, b: 44, l: 46 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b, maxM = 55, maxR = 4.4;
+  for (let i = 0; i <= 4; i++) {
+    const y = m.t + ih - ih * i / 4;
+    s.appendChild(el('line', { x1: m.l, x2: m.l + iw, y1: y, y2: y, stroke: '#242a34' }));
+    s.appendChild(el('text', { x: m.l - 8, y: y + 4, fill: '#6b7382', 'font-size': 10, 'text-anchor': 'end' }, Math.round(maxM * i / 4)));
+    s.appendChild(el('text', { x: m.l + iw + 8, y: y + 4, fill: '#6b7382', 'font-size': 10 }, fmt(maxR * i / 4, 1) + ' ₽'));
+  }
+  const bw = iw / days.length;
+  days.forEach(([d, mm, ins, r], i) => {
+    const h = ih * mm / maxM, x = m.l + bw * i + bw * .16, bwc = bw * .68;
+    if (mm) {
+      s.appendChild(el('rect', { x, y: m.t + ih - h, width: bwc, height: h, rx: 3, fill: '#2f5d9e' }));
+      if (ins) { const hi = ih * ins / maxM;
+        s.appendChild(el('rect', { x, y: m.t + ih - hi, width: bwc, height: hi, rx: 3, fill: '#4c8dff' })); }
+    }
+    if (i % 2 === 0) s.appendChild(el('text', { x: m.l + bw * i + bw / 2, y: m.t + ih + 17,
+      fill: '#8b93a1', 'font-size': 9.5, 'text-anchor': 'middle', transform: `rotate(-45 ${m.l + bw * i + bw / 2} ${m.t + ih + 17})` }, d));
+  });
+  const pts = [];
+  days.forEach(([d, mm, ins, r], i) => { if (r != null) pts.push([m.l + bw * i + bw / 2, m.t + ih - ih * r / maxR]); });
+  s.appendChild(el('polyline', { points: pts.map(p => p.join(',')).join(' '), fill: 'none',
+    stroke: '#ffc45e', 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+  pts.forEach(p => s.appendChild(el('circle', { cx: p[0], cy: p[1], r: 2.6, fill: '#ffc45e' })));
+  // аннотация провала установок
+  s.appendChild(el('text', { x: m.l + iw * .62, y: 16, fill: '#ff7a7a', 'font-size': 11.5, 'font-weight': 600 },
+    'последние 10 дней: 3 установки на 48 участников'));
+}
+
+// ---- возраст ----
+{
+  const s = document.getElementById('a'), ages = [['35-44',115],['25-34',37],['45-54',31],['18-24',23],['55-64',3]];
+  const max = 120, W = 520, x0 = 74, bw = 330;
+  ages.forEach(([l, v], i) => {
+    const y = 14 + i * 34;
+    s.appendChild(el('text', { x: x0 - 10, y: y + 15, fill: '#cfd4dc', 'font-size': 12.5, 'text-anchor': 'end' }, l));
+    s.appendChild(el('rect', { x: x0, y, width: bw, height: 20, rx: 4, fill: '#1d2330' }));
+    s.appendChild(el('rect', { x: x0, y, width: Math.max(3, bw * v / max), height: 20, rx: 4,
+      fill: i === 0 ? '#4c8dff' : '#2f5d9e' }));
+    s.appendChild(el('text', { x: x0 + bw * v / max + 9, y: y + 15, fill: '#e8eaed', 'font-size': 12.5, 'font-weight': 600 },
+      v + '  (' + fmt(v / 209 * 100, 0) + '%)'));
+  });
+}
+// ---- пол ----
+{
+  const s = document.getElementById('g');
+  const bars = [['Участники', 139, 70], ['Просмотры', 422, 154]];
+  const W = 520, x0 = 96, bw = 340;
+  bars.forEach(([l, m, f], i) => {
+    const y = 30 + i * 74, t = m + f;
+    s.appendChild(el('text', { x: x0 - 10, y: y + 16, fill: '#cfd4dc', 'font-size': 12.5, 'text-anchor': 'end' }, l));
+    s.appendChild(el('rect', { x: x0, y, width: bw, height: 24, rx: 5, fill: '#4c8dff' }));
+    s.appendChild(el('rect', { x: x0 + bw * m / t, y, width: bw * f / t, height: 24, rx: 5, fill: '#c98ae0' }));
+    s.appendChild(el('text', { x: x0 + 10, y: y + 17, fill: '#0e1116', 'font-size': 12, 'font-weight': 700 }, 'муж ' + fmt(m / t * 100, 0) + '%'));
+    s.appendChild(el('text', { x: x0 + bw - 10, y: y + 17, fill: '#0e1116', 'font-size': 12, 'font-weight': 700, 'text-anchor': 'end' }, 'жен ' + fmt(f / t * 100, 0) + '%'));
+    s.appendChild(el('text', { x: x0, y: y + 40, fill: '#6b7382', 'font-size': 11 }, `${m} мужчин · ${f} женщин`));
+  });
+  s.appendChild(el('text', { x: x0, y: 168, fill: '#7c8494', 'font-size': 11.5 }, 'Ядро — мужчины 35–44: 55% участников и 66% просмотров'));
+}
+</script>
+</body>
+</html>
