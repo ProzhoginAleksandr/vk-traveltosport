@@ -23,6 +23,7 @@ import {
 } from '../utils/shareImage';
 import { saveFile } from '../utils/fileExport';
 import { showEventAd } from '../utils/adUtils';
+import { track as trackEvent } from '../utils/analytics';
 import logoUrl from '../assets/images/TTSlogoShare.webp';
 
 interface ShareRunModalProps {
@@ -263,6 +264,7 @@ export const ShareRunModal = ({ track, onClose }: ShareRunModalProps) => {
         blob: preview, // data:image/jpeg;base64,...
         locked: true,
       });
+      trackEvent('share_done', { channel: 'story' });
       // История опубликована — естественная пауза для рекламы
       window.setTimeout(() => {
         void showEventAd('share_done');
@@ -304,6 +306,7 @@ export const ShareRunModal = ({ track, onClose }: ShareRunModalProps) => {
       navigator
         .share({ files: [file], title: 'Моя пробежка', text: 'TraveltoSport' })
         .then(() => {
+          trackEvent('share_done', { channel: 'system' });
           setSaveInfo('Меню закрыто. Если вы выбрали «Сохранить в галерею» — картинка уже там.');
           window.setTimeout(() => {
             void showEventAd('share_done');

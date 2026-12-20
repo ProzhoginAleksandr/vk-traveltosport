@@ -23,6 +23,7 @@ import { pushTrackToCloud } from '../utils/trackSync';
 import { simplifyTrack } from '../utils/geoMath';
 import { showEventAd } from '../utils/adUtils';
 import { syncClubContribution } from '../utils/club';
+import { track as trackEvent } from '../utils/analytics';
 
 import { PageBackground} from '../components/PageBackground';
 import { BackButton} from '../components/BackButton';
@@ -125,6 +126,7 @@ export const TrainingImport = ({ id }: TrainingImportProps) => {
       if (success) {
         setMessage(`✅ Тренировка «${file.name}» успешно импортирована`);
         setMessageType('success');
+        trackEvent('import_done', { source: 'file' });
         setLastImported({
           distance: track.distance,
           duration: track.duration,

@@ -1,5 +1,6 @@
 import { View, SplitLayout, SplitCol } from '@vkontakte/vkui';
 import { useActiveVkuiLocation } from '@vkontakte/vk-mini-apps-router';
+import { useEffect } from 'react';
 import {
   Home,
   RunnerCalculator,
@@ -21,9 +22,17 @@ import {
   DictionaryQuiz,
 } from './panels';
 import { PANELS } from './routes';
+import { track } from './utils/analytics';
 
 export const App = () => {
   const { panel: activePanel = PANELS.HOME } = useActiveVkuiLocation();
+
+  // Экран — самая частая единица воронки: сколько людей дошли до плана,
+  // импорта или профиля. Метка строится из маршрута, поэтому новые экраны
+  // начинают считаться сами, без отдельного вызова в каждом компоненте.
+  useEffect(() => {
+    track(`screen_${activePanel}`);
+  }, [activePanel]);
 
   return (
     <SplitLayout>

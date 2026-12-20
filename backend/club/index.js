@@ -1,14 +1,20 @@
 // backend/club/index.js
-// HTTP-функция Yandex Cloud для клубного пробега.
+// HTTP-функция Yandex Cloud: клубный пробег и продуктовые события.
 //
 // GET  ?month=YYYY-MM           — общие километры и число участников
+// GET  ?action=events&days=N    — сводка событий по дням (уникальные устройства)
 // POST ?action=submit           — принять свой месячный километраж
 //      { auth: { ...vk launch params, sign }, month, km }
+// POST ?action=event            — принять пачку продуктовых событий
+//      { uid, events: [{ n, t }] }
 //
-// Считаются только импортированные тренировки: клиент присылает сумму за месяц.
-// Хранится максимум, поэтому повторные запросы идемпотентны.
+// Километры: считаются только импортированные тренировки, клиент присылает
+// сумму за месяц, хранится максимум — повторные запросы идемпотентны.
+// События: одно обезличенное устройство на событие и день, поэтому повторная
+// отправка не увеличивает счётчик.
 const { verifySign, hashUser, checkFreshness } = require('./auth');
 const { saveMonthKm, getMonthStats } = require('./storage');
+const { ingestEvents, readEventStats } = require('./events');
 
 const MAX_MONTH_KM = 2000;
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -93,6 +99,15 @@ module.exports.handler = async (event) => {
 
   try {
     if (method === 'GET') {
+      if (String(query.action || '') === 'events') {
+        const stats = await readEventStats(query.days);
+        return respond(
+          200,
+          { ...baseHeaders(origin, true), 'Cache-Control': 'public, max-age=60' },
+          stats
+        );
+      }
+
       const month = String(query.month || '');
       if (!isMonth(month)) {
         return respond(400, baseHeaders(origin, true), { error: 'month' });
@@ -113,6 +128,15 @@ module.exports.handler = async (event) => {
       const body = parseBody(event);
       if (!body || typeof body !== 'object') {
         return respond(400, baseHeaders(origin, false), { error: 'body' });
+      }
+
+      if (String(query.action || '') === 'event') {
+        const result = await ingestEvents(body);
+        return respond(
+          result.error ? 400 : 200,
+          { ...baseHeaders(origin, false), 'Cache-Control': 'no-store' },
+          result
+        );
       }
 
       const { auth, month, km } = body;

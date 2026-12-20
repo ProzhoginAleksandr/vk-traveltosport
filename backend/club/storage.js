@@ -151,4 +151,37 @@ const getMonthStats = async (month) => {
   };
 };
 
-module.exports = { getMonthKm, saveMonthKm, getMonthStats };
+/* ------------------------------- события -------------------------------- */
+// Ключ: events/<день>/<событие>/<устройство>. Один объект на устройство,
+// событие и день: повторная отправка не создаёт дубля, а число объектов в
+// префиксе дня равно числу уникальных устройств. Счётчик, который нельзя
+// испортить гонкой, поэтому общий JSON-агрегат не нужен.
+
+const EVENTS_ROOT = 'events';
+
+const saveEvent = async (date, name, device) => {
+  await putObject(`${EVENTS_ROOT}/${date}/${name}/${device}`);
+};
+
+/** Уникальные устройства по каждому событию за день */
+const getDayEvents = async (date) => {
+  const keys = await listKeys(`${EVENTS_ROOT}/${date}/`);
+  const byName = new Map();
+
+  keys.forEach((key) => {
+    const parts = key.split('/');
+    if (parts.length !== 4) return;
+    const [, , name, device] = parts;
+    if (!name || !device) return;
+    if (!byName.has(name)) byName.set(name, new Set());
+    byName.get(name).add(device);
+  });
+
+  const counts = {};
+  byName.forEach((devices, name) => {
+    counts[name] = devices.size;
+  });
+  return counts;
+};
+
+module.exports = { getMonthKm, saveMonthKm, getMonthStats, saveEvent, getDayEvents };
