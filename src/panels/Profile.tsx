@@ -1,5 +1,5 @@
 // src/panels/Profile.tsx
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   Panel,
   Group,
@@ -13,6 +13,7 @@ import {
   Card,
   CardGrid,
   Spinner,
+  Select,
 } from '@vkontakte/vkui';
 import profileHeaderImage from '../assets/images/ProfileHeader.webp';
 import { AppTabbar } from '../components/AppTabbar';
@@ -34,6 +35,21 @@ import {
 import { getBuildId } from '../utils/buildInfo';
 import { syncClubContribution } from '../utils/club';
 import { clearCloudTracks, removeTrackFromCloud } from '../utils/trackSync';
+import { formatClubNumber } from '../utils/clubFormat';
+import { plural } from '../utils/planProgress';
+import {
+  DEFAULT_FILTERS,
+  DISTANCE_OPTIONS,
+  PERIOD_OPTIONS,
+  SORT_OPTIONS,
+  filterTracks,
+  groupByMonth,
+  isFiltering,
+  type DistanceId,
+  type PeriodId,
+  type SortId,
+  type TrackFilters,
+} from '../utils/trackHistory';
 import { useRouteNavigator } from '@vkontakte/vk-mini-apps-router';
 
 interface ProfileProps {
@@ -69,6 +85,14 @@ const formatDate = (iso: string): string => {
   });
 };
 
+const OSWALD = 'Oswald, Impact, "Arial Narrow", Arial, sans-serif';
+
+const headerStyle = { color: '#FFFFFF', fontFamily: OSWALD };
+const labelStyle = { color: 'rgba(255, 255, 255, 0.7)', fontSize: '13px', marginBottom: '6px' };
+
+/** «1 пробежка», «2 пробежки», «5 пробежек» */
+const runsWord = (count: number): string => plural(count, 'пробежка', 'пробежки', 'пробежек');
+
 export const Profile = ({ id }: ProfileProps) => {
   const routeNavigator = useRouteNavigator();
   const [user, setUser] = useState<VKUser | null>(null);
@@ -81,6 +105,11 @@ export const Profile = ({ id }: ProfileProps) => {
   const [selectedTrack, setSelectedTrack] = useState<SavedTrack | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [exportInfo, setExportInfo] = useState('');
+  const [filters, setFilters] = useState<TrackFilters>(DEFAULT_FILTERS);
+  // null — «авто»: без отбора раскрыт только последний месяц, с отбором —
+  // все месяцы с находками. Так список не растягивается на сотни строк,
+  // а поиск сразу показывает результат.
+  const [expandedKeys, setExpandedKeys] = useState<string[] | null>(null);
 
   // Загрузка пользователя и его треков
   useEffect(() => {
@@ -177,6 +206,36 @@ export const Profile = ({ id }: ProfileProps) => {
   const totalTime = tracks.reduce((sum, t) => sum + t.duration, 0);
   const totalRuns = tracks.length;
 
+  // История: отбор и группировка считаются один раз на изменение списка и фильтров.
+  const visibleTracks = useMemo(() => filterTracks(tracks, filters), [tracks, filters]);
+  const groups = useMemo(() => groupByMonth(visibleTracks), [visibleTracks]);
+  const filtering = isFiltering(filters);
+
+  const autoExpanded = useMemo(
+    () => (filtering ? groups.map((group) => group.key) : groups.length ? [groups[0].key] : []),
+    [filtering, groups]
+  );
+  const openKeys = expandedKeys ?? autoExpanded;
+
+  // Ручные раскрытия сбрасываются при смене отбора: иначе после поиска
+  // список остался бы свёрнутым и находку пришлось бы искать руками.
+  useEffect(() => {
+    setExpandedKeys(null);
+  }, [filters.search, filters.period, filters.distance]);
+
+  const patchFilters = (patch: Partial<TrackFilters>) =>
+    setFilters((prev) => ({ ...prev, ...patch }));
+
+  const toggleMonth = (key: string) => {
+    const next = new Set(openKeys);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    setExpandedKeys([...next]);
+  };
+
+  const allOpen = groups.length > 0 && groups.every((group) => openKeys.includes(group.key));
+  const toggleAllMonths = () => setExpandedKeys(allOpen ? [] : groups.map((group) => group.key));
+
   // Если мост не отдал карточку, но id известен (VK передал его в адресе
   // запуска), показываем настоящий id, а не прочерк: треки привязаны к нему.
   const vkId = user?.id ?? (userId && userId > 0 ? userId : null);
@@ -192,6 +251,83 @@ export const Profile = ({ id }: ProfileProps) => {
         .vkuiGroup { background: transparent !important; }
         .vkuiCard { background: transparent !important; }
         .vkuiCell { background: transparent !important; }
+
+        /* Поиск по истории: своё поле, чтобы не зависеть от внутренних отступов VKUI Search */
+        .historySearch {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          width: 100%;
+          height: 44px;
+          padding: 0 12px;
+          box-sizing: border-box;
+          border-radius: 12px;
+          background: rgba(255, 255, 255, 0.12);
+        }
+        .historySearch:focus-within { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35); }
+        .historySearchInput {
+          flex: 1;
+          min-width: 0;
+          height: 100%;
+          padding: 0;
+          margin: 0;
+          border: 0;
+          outline: 0;
+          background: transparent;
+          color: #FFFFFF;
+          font: 16px Arial, sans-serif; /* 16px — чтобы iOS не увеличивал страницу при фокусе */
+        }
+        .historySearchInput::placeholder { color: rgba(255, 255, 255, 0.5); }
+        .historySearchClear {
+          flex-shrink: 0;
+          width: 24px;
+          height: 24px;
+          padding: 0;
+          border: 0;
+          border-radius: 50%;
+          background: rgba(255, 255, 255, 0.2);
+          color: #FFFFFF;
+          font-size: 12px;
+          line-height: 1;
+          cursor: pointer;
+        }
+
+        /* Списки отбора: компактнее стандартных 56px, чтобы блок фильтров
+           не занимал пол-экрана. */
+        .historyFilters .vkuiSelect__el {
+          color: #FFFFFF !important;
+          background: rgba(255, 255, 255, 0.05) !important;
+          border: 1px solid rgba(255, 255, 255, 0.1) !important;
+          border-radius: 12px !important;
+          height: 44px !important;
+          padding: 0 12px !important;
+          font-family: ${OSWALD};
+        }
+        .historyFilters .vkuiSelect__el option {
+          background: #1c1c2e !important;
+          color: #FFFFFF !important;
+        }
+
+        /* Заголовок месяца — кнопка раскрытия группы */
+        .historyMonth {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          width: 100%;
+          padding: 12px 16px;
+          box-sizing: border-box;
+          cursor: pointer;
+          background: transparent;
+        }
+        .historyMonth:active { background: rgba(255, 255, 255, 0.06); }
+        .historyMonthArrow {
+          flex-shrink: 0;
+          width: 14px;
+          color: rgba(255, 255, 255, 0.7);
+          font-size: 14px;
+          line-height: 1;
+          transition: transform 0.15s ease;
+        }
       `}</style>
 
       
@@ -492,13 +628,129 @@ export const Profile = ({ id }: ProfileProps) => {
               </CardGrid>
             </Group>
 
-            {/* Список пробежек */}
+            {/* Поиск и отбор: история растёт, и без фильтров нужную пробежку
+                приходилось искать долгим скроллом. Пустой истории фильтры
+                не нужны — там только подсказка загрузить первую пробежку. */}
+            {tracks.length > 0 && (
             <Group
-              header={
-                <Header style={{ color: '#FFFFFF', fontFamily: 'Oswald, Impact, "Arial Narrow", Arial, sans-serif' }}>
-                  🏃 Мои пробежки
-                </Header>
-              }
+              header={<Header style={headerStyle}>🔎 Поиск по истории</Header>}
+              style={{
+                background: 'rgba(255, 255, 255, 0.08)',
+                borderRadius: '16px',
+                marginBottom: '12px',
+                border: '1px solid rgba(255, 255, 255, 0.12)',
+                padding: '4px 0',
+              }}
+            >
+              <div className="historyFilters" style={{ padding: '16px' }}>
+                <label className="historySearch">
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    aria-hidden="true"
+                    style={{ flexShrink: 0 }}
+                  >
+                    <circle cx="8.5" cy="8.5" r="5.5" stroke="rgba(255,255,255,0.6)" strokeWidth="1.8" />
+                    <path
+                      d="M13 13L17 17"
+                      stroke="rgba(255,255,255,0.6)"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <input
+                    className="historySearchInput"
+                    type="text"
+                    inputMode="search"
+                    enterKeyHint="search"
+                    autoComplete="off"
+                    value={filters.search}
+                    onChange={(e) => patchFilters({ search: e.target.value })}
+                    placeholder="Декабрь, 12.12 или 2026"
+                    aria-label="Поиск пробежек по дате"
+                  />
+                  {filters.search && (
+                    <button
+                      type="button"
+                      className="historySearchClear"
+                      aria-label="Очистить поиск"
+                      onClick={() => patchFilters({ search: '' })}
+                    >
+                      ✕
+                    </button>
+                  )}
+                </label>
+
+                <Text
+                  style={{
+                    color: filtering ? '#FFD54F' : 'rgba(255, 255, 255, 0.6)',
+                    fontSize: '13px',
+                    margin: '8px 0 12px',
+                  }}
+                >
+                  {filtering
+                    ? `Найдено ${visibleTracks.length} из ${totalRuns} ${runsWord(totalRuns)}`
+                    : `Всего ${totalRuns} ${runsWord(totalRuns)}`}
+                </Text>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div>
+                    <Text style={labelStyle}>Период</Text>
+                    <Select
+                      style={{ width: '100%' }}
+                      options={PERIOD_OPTIONS}
+                      value={filters.period}
+                      onChange={(e) => patchFilters({ period: e.target.value as PeriodId })}
+                    />
+                  </div>
+                  <div>
+                    <Text style={labelStyle}>Дистанция</Text>
+                    <Select
+                      style={{ width: '100%' }}
+                      options={DISTANCE_OPTIONS}
+                      value={filters.distance}
+                      onChange={(e) => patchFilters({ distance: e.target.value as DistanceId })}
+                    />
+                  </div>
+                  <div>
+                    <Text style={labelStyle}>Сортировка</Text>
+                    <Select
+                      style={{ width: '100%' }}
+                      options={SORT_OPTIONS}
+                      value={filters.sort}
+                      onChange={(e) => patchFilters({ sort: e.target.value as SortId })}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+                    <Button
+                      stretched
+                      mode="secondary"
+                      disabled={!filtering && filters.sort === 'newest'}
+                      onClick={() => setFilters(DEFAULT_FILTERS)}
+                      style={{
+                        width: '100%',
+                        height: '44px',
+                        background: 'rgba(255, 255, 255, 0.15)',
+                        borderRadius: '12px',
+                        border: '1px solid rgba(255, 255, 255, 0.15)',
+                        color: '#FFFFFF',
+                        fontFamily: OSWALD,
+                        fontSize: '15px',
+                      }}
+                    >
+                      Сбросить
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </Group>
+            )}
+
+            {/* История: месяцы свёрнуты в выпадающие группы */}
+            <Group
+              header={<Header style={headerStyle}>🏃 Мои пробежки</Header>}
               style={{
                 background: 'rgba(255, 255, 255, 0.08)',
                 borderRadius: '16px',
@@ -513,24 +765,119 @@ export const Profile = ({ id }: ProfileProps) => {
                     История пуста. Загрузите первую пробежку!
                   </Text>
                 </Div>
-              ) : (
-                tracks.map((track) => (
-                  <Cell
-                    key={track.id}
-                    onClick={() => setSelectedTrack(track)}
-                    style={{ background: 'transparent' }}
+              ) : visibleTracks.length === 0 ? (
+                <Div>
+                  <Text
+                    style={{
+                      color: 'rgba(255, 255, 255, 0.7)',
+                      textAlign: 'center',
+                      marginBottom: '12px',
+                    }}
                   >
-                    <div style={{ width: '100%' }}>
-                      <Text weight="2" style={{ color: '#FFFFFF', marginBottom: 4 }}>
-                        {formatDate(track.date)}
-                      </Text>
-                      <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: '13px' }}>
-                        {(track.distance / 1000).toFixed(2)} км &nbsp;·&nbsp;{' '}
-                        {formatDuration(track.duration)} &nbsp;·&nbsp; {formatPace(track.pace)}
-                      </Text>
-                    </div>
-                  </Cell>
-                ))
+                    Ничего не нашлось. Измените период, дистанцию или запрос.
+                  </Text>
+                  <Button
+                    stretched
+                    mode="secondary"
+                    onClick={() => setFilters(DEFAULT_FILTERS)}
+                    style={{
+                      width: '100%',
+                      height: '48px',
+                      background: 'rgba(255, 255, 255, 0.15)',
+                      borderRadius: '12px',
+                      border: '1px solid rgba(255, 255, 255, 0.15)',
+                      color: '#FFFFFF',
+                      fontFamily: OSWALD,
+                      fontSize: '15px',
+                    }}
+                  >
+                    Сбросить фильтры
+                  </Button>
+                </Div>
+              ) : (
+                <>
+                  {groups.length > 1 && (
+                    <Div style={{ paddingTop: '12px', paddingBottom: 0, textAlign: 'right' }}>
+                      <button
+                        type="button"
+                        onClick={toggleAllMonths}
+                        style={{
+                          padding: '6px 12px',
+                          border: '1px solid rgba(255, 255, 255, 0.15)',
+                          borderRadius: '10px',
+                          background: 'rgba(255, 255, 255, 0.12)',
+                          color: '#FFFFFF',
+                          fontFamily: OSWALD,
+                          fontSize: '13px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {allOpen ? 'Свернуть все' : 'Развернуть все'}
+                      </button>
+                    </Div>
+                  )}
+
+                  {groups.map((group, index) => {
+                    const open = openKeys.includes(group.key);
+                    return (
+                      <div key={group.key || 'without-date'}>
+                        <div
+                          className="historyMonth"
+                          role="button"
+                          tabIndex={0}
+                          aria-expanded={open}
+                          style={
+                            index > 0 || groups.length > 1
+                              ? { borderTop: '1px solid rgba(255, 255, 255, 0.08)' }
+                              : undefined
+                          }
+                          onClick={() => toggleMonth(group.key)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              toggleMonth(group.key);
+                            }
+                          }}
+                        >
+                          <span
+                            className="historyMonthArrow"
+                            style={open ? { transform: 'rotate(90deg)' } : undefined}
+                          >
+                            ▸
+                          </span>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <Text weight="2" style={{ color: '#FFFFFF', fontFamily: OSWALD }}>
+                              {group.title}
+                            </Text>
+                            <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: '13px' }}>
+                              {group.runs} {runsWord(group.runs)} &nbsp;·&nbsp;{' '}
+                              {formatClubNumber(group.km)} км
+                            </Text>
+                          </div>
+                        </div>
+
+                        {open &&
+                          group.tracks.map((track) => (
+                            <Cell
+                              key={track.id}
+                              onClick={() => setSelectedTrack(track)}
+                              style={{ background: 'transparent' }}
+                            >
+                              <div style={{ width: '100%' }}>
+                                <Text weight="2" style={{ color: '#FFFFFF', marginBottom: 4 }}>
+                                  {formatDate(track.date)}
+                                </Text>
+                                <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: '13px' }}>
+                                  {(track.distance / 1000).toFixed(2)} км &nbsp;·&nbsp;{' '}
+                                  {formatDuration(track.duration)} &nbsp;·&nbsp; {formatPace(track.pace)}
+                                </Text>
+                              </div>
+                            </Cell>
+                          ))}
+                      </div>
+                    );
+                  })}
+                </>
               )}
             </Group>
 
